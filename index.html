@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>window.PAGE_VER="2026-12-21e";window.PBI_BUILD="github";</script>
+<script>window.PAGE_VER="2026-12-28a";window.PBI_BUILD="github";</script>
 <script>/* Go WebAssembly runtime (BSD license, The Go Authors) */
 // Copyright 2018 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
@@ -3896,18 +3896,22 @@ function costOf(rec){return elecCostOf(rec)+waterM3(rec)*cfg.waterRate;}
 
 /* ---- storage (unified: server API if reachable, else localStorage) ---- */
 function authToken(){try{return localStorage.getItem("pk_token")||"";}catch(e){return "";}}
-async function api(path,body){if(typeof GH!=="undefined"&&GH.on)return ghApi(path,body);const h={};const t=authToken();if(t)h["Authorization"]="Bearer "+t;const opt=body?{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify(body)}:{headers:h};const r=await fetch(path,opt);if(!r.ok){let t2="";try{t2=(await r.clone().json()).error||"";}catch(e){}throw new Error("HTTP "+r.status+(t2?": "+t2:""));}return r.json();}
+async function api(path,body){if(typeof GH!=="undefined"&&(GH.on||(GH.mode==="worker-public"&&path==="/api/login")))return ghApi(path,body);const h={};const t=authToken();if(t)h["Authorization"]="Bearer "+t;const opt=body?{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify(body)}:{headers:h};const r=await fetch(path,opt);if(!r.ok){let t2="";try{t2=(await r.clone().json()).error||"";}catch(e){}throw new Error("HTTP "+r.status+(t2?": "+t2:""));}return r.json();}
 function normReview(rv){const o={};if(rv&&typeof rv==="object")for(const k in rv){const x=rv[k]||{};o[k]={...x,status:x.status||(x.ok?"accept":"")};if(!o[k].status)delete o[k];}return o;}
 let PENDING={};
 function apply(d){PENDING=(d&&d.pending&&typeof d.pending==="object")?d.pending:{};readings=(d.readings||[]).map(r=>({date:r.date,cells:r.cells||{},water:r.water||0,note:r.note||"",by:r.by||"",byUser:r.byUser||"",enteredAt:r.enteredAt||"",editedAt:r.editedAt||"",editCount:r.editCount||0,review:normReview(r.review)}));cfg={...DEFAULT_CFG,...(d.cfg||{})};let ms=(d.meters&&d.meters.length?d.meters:JSON.parse(JSON.stringify(window.DEFAULT_METERS)));const ids=new Set(ms.map(m=>m.id));let add=0;window.DEFAULT_METERS.forEach(dm=>{if(!ids.has(dm.id)){ms.push(JSON.parse(JSON.stringify(dm)));add++;}});window._needMeterPush=add>0;meters=ms;}
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({readings,cfg,meters}));}catch(e){}}
 (function(){if(location.protocol.startsWith("http")&&window.PBI_BUILD!=="github")fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(h=>{window.SERVER_VER=h.version||"";const b=document.getElementById("connPill");if(b&&b.classList.contains("on"))b.textContent="● เชื่อมต่อเซิร์ฟเวอร์แล้ว"+(window.SERVER_VER?" · v"+window.SERVER_VER:"");}).catch(()=>{});})();
 function setConn(ok,local){const b=$("#connPill");if(!b)return;
+  if(typeof GH!=="undefined"&&GH_BUILD&&(GH.mode==="worker"||GH.mode==="worker-public")){if(local){b.className="connpill off";b.textContent="● ดูอย่างเดียว · v"+window.PAGE_VER;b.title=GH.syncErr||"ยังไม่ได้เข้าสู่ระบบ";}else{b.className="connpill "+(ok?"on":"off");b.textContent=ok?"● ออนไลน์ · v"+window.PAGE_VER:"● เชื่อมต่อไม่ได้ (กำลังลองใหม่)";b.title=ok?"":(GH.syncErr||"");}return;}
   if(typeof GH!=="undefined"&&GH_BUILD){if(local){b.className="connpill off";b.textContent="● ดูอย่างเดียว (ข้อมูลสรุป) · v"+window.PAGE_VER;b.title=GH.syncErr||"เครื่องนี้ยังไม่ได้เชื่อมต่อ GitHub";}else{b.className="connpill "+(ok?"on":"off");b.textContent=ok?"● เชื่อมต่อ GitHub แล้ว · v"+window.PAGE_VER:"● เชื่อมต่อ GitHub ไม่ได้ (กำลังลองใหม่)";b.title=ok?"":(GH.syncErr||"");}return;}
   if(local){b.className="connpill off";b.textContent="● โหมดเครื่องนี้ (ยังไม่ต่อเซิร์ฟเวอร์)";}else{b.className="connpill "+(ok?"on":"off");b.textContent=ok?"● เชื่อมต่อเซิร์ฟเวอร์แล้ว"+(window.SERVER_VER?" · v"+window.SERVER_VER:""):"● เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";}}
 async function serverRefresh(){const d=await api("/api/data");apply(d);}
 async function loadAll(){
-  if(GH_BUILD){ghParseSetupHash();
+  if(GH_BUILD){ghParseSetupHash();await ghConfig();
+    if(GH.worker){if(authToken()){try{await ghStartWorker();const d=await api("/api/data");MODE="server";apply(d);setConn(true);return;}catch(e){console.warn(e);GH.on=false;GH.mode="";if(e.status===401){try{localStorage.removeItem("pk_token");}catch(x){}}else{GH.syncErr=e.message;toast("เชื่อมต่อไม่ได้: "+e.message+" — แสดงหน้าแรกแบบดูอย่างเดียว","bad");}}}
+      GH.mode="worker-public";MODE="local";GH.pub=true;try{apply(await wLoadPublic());}catch(e){apply({readings:[],cfg:{...DEFAULT_CFG},meters:JSON.parse(JSON.stringify(window.DEFAULT_METERS))});GH.syncErr=e.message;}setConn(false,true);
+      setInterval(async()=>{if(document.hidden||MODE!=="local")return;try{apply(await wLoadPublic());renderAll();}catch(e){}},120000);return;}
     if(ghLoadCfg()){try{await ghStart();const d=await api("/api/data");MODE="server";apply(d);setConn(true);return;}catch(e){console.warn(e);GH.on=false;GH.syncErr=e.message;toast("เชื่อมต่อ GitHub ไม่ได้: "+e.message+" — แสดงข้อมูลสาธารณะแทน","bad");}}
     MODE="local";GH.pub=true;try{apply(await ghLoadPublic());}catch(e){apply({readings:[],cfg:{...DEFAULT_CFG},meters:JSON.parse(JSON.stringify(window.DEFAULT_METERS))});GH.syncErr=e.message;}setConn(false,true);
     setInterval(async()=>{if(document.hidden||MODE!=="local")return;try{apply(await ghLoadPublic());renderAll();}catch(e){}},120000);return;}
@@ -4883,6 +4887,7 @@ async function loadMe(){if(MODE!=="server"){AUTH={role:"local",name:"",perms:{}}
 function roleLabel(r){return {viewer:"ผู้ชม",admin:"ผู้กรอกข้อมูล",manager:"ผู้จัดการ",dev:"ผู้พัฒนา (dev)",local:"เครื่องนี้"}[r]||r;}
 function rolePresetJS(role){const p={view:true,export_report:true};if(role==="admin"){p.entry=true;p.manage_meters_rates=true;p.view_sync_status=true;}else if(role==="manager"){p.manage_users=true;p.manage_meters_rates=true;p.view_audit=true;p.review_data=true;p.view_sync_status=true;}else if(role==="dev"){p.manage_users=true;p.debug=true;p.github_config=true;p.view_sync_status=true;p.manage_meters_rates=true;}return p;}
 function renderAuthBox(){const box=$("#authBox");if(!box)return;
+  if(MODE!=="server"&&typeof GH!=="undefined"&&GH_BUILD&&GH.mode==="worker-public"){box.innerHTML='<button class="btn" id="loginBtn" style="padding:7px 14px">เข้าสู่ระบบ</button>';$("#loginBtn").addEventListener("click",()=>{$("#lg_user").value="";$("#lg_pass").value="";$("#lg_err").textContent="";openScrim("#loginScrim");setTimeout(()=>$("#lg_user").focus(),50);});return;}
   if(MODE!=="server"&&typeof GH!=="undefined"&&GH_BUILD){box.innerHTML='<button class="btn" id="loginBtn" style="padding:7px 14px">เข้าสู่ระบบ</button>';$("#loginBtn").addEventListener("click",()=>ghSetupModal(GH.syncErr&&ghLoadCfg()?"เชื่อมต่อไม่ได้: "+esc(GH.syncErr)+" — ตรวจ token/ชื่อ repo":"เครื่องนี้ยังไม่ได้เชื่อมต่อกับ GitHub — ให้ dev ตั้งค่า (สแกน QR จากหน้าเทคนิค ของเครื่องที่ตั้งค่าแล้ว) หรือกรอกเองด้านล่าง"));return;}
   if(MODE!=="server"){box.innerHTML="";return;}box.style.position="relative";const li=AUTH&&AUTH.username;if(!li){box.innerHTML='<button class="btn" id="loginBtn" style="padding:7px 14px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H3"/></svg>เข้าสู่ระบบ</button>';$("#loginBtn").addEventListener("click",()=>{$("#lg_user").value="";$("#lg_pass").value="";$("#lg_err").textContent="";openScrim("#loginScrim");setTimeout(()=>$("#lg_user").focus(),50);});return;}
   {const nm=AUTH.name||AUTH.username,rl=roleLabel(AUTH.role);const roleSpan=(nm===rl||!rl)?'':'<span class="role">· '+esc(rl)+'</span>';
@@ -5060,7 +5065,7 @@ document.addEventListener("keydown",e=>{
   else{const b=enterSubmitBtn(box);if(b){el.blur();b.click();}}
 },true);
 function applyAuth(){const _role=(MODE==="server"&&AUTH&&AUTH.username)?(AUTH.role||"viewer"):(MODE==="server"?"viewer":"local");["viewer","admin","manager","dev","local"].forEach(r=>document.body.classList.toggle("role-"+r,r===_role));layoutNav();applyAccess();document.body.classList.toggle("can-entry",can("entry"));document.body.classList.toggle("can-rates",can("manage_meters_rates"));document.body.classList.toggle("can-users",can("manage_users"));document.body.classList.toggle("can-review",can("review_data"));document.body.classList.toggle("can-audit",can("view_audit"));const li=(MODE==="local")||!!(AUTH&&AUTH.username);document.body.classList.toggle("logged-in",li);renderAuthBox();if((window.CURVIEW==="users"&&!can("manage_users"))||(window.CURVIEW==="verify"&&!can("review_data"))||(window.CURVIEW==="settings"&&!can("review_data")&&!can("manage_meters_rates")))setView("home");if(window.CURVIEW==="notices"&&!li)setView("home");if((window.CURVIEW==="audit"&&_role!=="dev")||(window.CURVIEW==="dev"&&_role!=="dev"))setView("home");if(window.CURVIEW==="settings")renderReq();loadNotices();}
-async function doLogin(){const u=$("#lg_user").value.trim(),p=$("#lg_pass").value;if(!u){$("#lg_err").textContent="ใส่ชื่อผู้ใช้";return;}let d;try{d=await api("/api/login",{username:u,password:p});}catch(e){const m=String(e.message||"");$("#lg_err").textContent=/^HTTP \d+: /.test(m)?m.replace(/^HTTP \d+: /,""):(/^HTTP /.test(m)?"ผิดพลาด "+m:"เชื่อมต่อไม่ได้");return;}try{localStorage.setItem("pk_token",d.token);}catch(e){}AUTH=d;closeScrim();applyAuth();refreshAccess();toast("เข้าสู่ระบบ: "+(d.name||d.username),"ok");}
+async function doLogin(){const u=$("#lg_user").value.trim(),p=$("#lg_pass").value;if(!u){$("#lg_err").textContent="ใส่ชื่อผู้ใช้";return;}let d;try{d=await api("/api/login",{username:u,password:p});}catch(e){const m=String(e.message||"");$("#lg_err").textContent=/^HTTP \d+: /.test(m)?m.replace(/^HTTP \d+: /,""):(/^HTTP /.test(m)?"ผิดพลาด "+m:"เชื่อมต่อไม่ได้");return;}try{localStorage.setItem("pk_token",d.token);}catch(e){}if(d._reload){$("#lg_err").textContent="";toast("เข้าสู่ระบบ: "+(d.name||d.username)+" — กำลังโหลดข้อมูล…","ok");setTimeout(()=>location.reload(),300);return;}AUTH=d;closeScrim();applyAuth();refreshAccess();toast("เข้าสู่ระบบ: "+(d.name||d.username),"ok");}
 async function doLogout(){try{await api("/api/logout",{});}catch(e){}try{localStorage.removeItem("pk_token");}catch(e){}AUTH={role:"viewer",perms:{view:true,export_report:true}};applyAuth();toast("ออกจากระบบแล้ว");}
 async function doChangePw(){const o=$("#pw_old").value,a=$("#pw_new").value,b=$("#pw_new2").value;if(!o){$("#pw_err").textContent="ใส่รหัสผ่านเดิมก่อน";$("#pw_old").focus();return;}if(a.length<4){$("#pw_err").textContent="รหัสผ่านใหม่อย่างน้อย 4 ตัว";return;}if(a!==b){$("#pw_err").textContent="รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน";return;}if(a===o){$("#pw_err").textContent="รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิม";return;}try{await api("/api/account/password",{oldPassword:o,newPassword:a});closeScrim();toast("เปลี่ยนรหัสผ่านแล้ว","ok");}catch(e){const m=String(e.message);$("#pw_err").textContent=/403/.test(m)?"รหัสผ่านเดิมไม่ถูกต้อง":(m.replace(/^HTTP \d+: ?/,"")||"ผิดพลาด");if(/403/.test(m)){$("#pw_old").value="";$("#pw_old").focus();}}}
 let U_ALLPERMS=[],U_LIST=[];
@@ -5150,7 +5155,7 @@ function editUser(username){
 }
 $("#lg_submit").addEventListener("click",doLogin);$("#lg_pass").addEventListener("keydown",e=>{if(e.key==="Enter")doLogin();});$("#pw_submit").addEventListener("click",doChangePw);$("#usersNav").addEventListener("click",openUsers);$("#settingsNav").addEventListener("click",showSettings);$("#noticeNav").addEventListener("click",showNotices);$("#nt_readall").addEventListener("click",()=>markNotices(null,true));$("#req_save").addEventListener("click",()=>saveReq(false));$("#req_reset").addEventListener("click",()=>confirmDo("คืนค่าเริ่มต้น (คำนวณจากข้อมูล) ให้มิเตอร์ทุกตัว?",()=>saveReq(true)));$("#u_add").addEventListener("click",()=>{U_SEL=null;renderUsers();editUser(null);});document.getElementById("verifyNav")&&document.getElementById("verifyNav").addEventListener("click",showVerify);$("#vfMonth")&&$("#vfMonth").addEventListener("change",e=>{curMonth=e.target.value;VF_SELDAY=null;renderAll();renderVerify();});$("#vfPrev")&&$("#vfPrev").addEventListener("click",()=>vfStep(-1));$("#vfNext")&&$("#vfNext").addEventListener("click",()=>vfStep(1));
 /* boot */
-/* ===================== GitHub edition (2026-12-21e) =====================
+/* ===================== GitHub edition (2026-12-21e · ตัวกลาง Cloudflare 2026-12-28a) =====================
    ไฟล์ HTML บน GitHub Pages + ข้อมูลใน repo Private
    - เครื่องที่ตั้งค่า token แล้ว: โหลดโปรแกรมฝั่งเซิร์ฟเวอร์เดิม (Go → WebAssembly, pbi.wasm)
      ให้ทำงานในเบราว์เซอร์ อ่านไฟล์ข้อมูลจาก repo แล้วทุกการบันทึก = 1 commit
@@ -5176,6 +5181,33 @@ async function ghBlobSha(text){const b=ghEnc.encode(text),h=ghEnc.encode("blob "
 function ghB64(text){const b=ghEnc.encode(text);let s="";for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s);}
 function ghB64Bytes(u8){let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
 function ghQueue(fn){const p=GH.q.then(fn,fn);GH.q=p.catch(()=>{});return p;}
+/* ---------- ตัวกลาง Cloudflare (2026-12-28): ไม่มี token ในเครื่องใครเลย ---------- */
+GH.worker="";GH.mode="";GH.me=null;
+async function ghConfig(){if(window.PBI_WORKER){GH.worker=String(window.PBI_WORKER).replace(/\/+$/,"");return;}
+  try{const r=await fetch("config.json?t="+Date.now(),{cache:"no-store"});if(r.ok){const j=await r.json();if(j&&j.worker)GH.worker=String(j.worker).trim().replace(/\/+$/,"");}}catch(e){}
+  if(GH.worker){try{if(localStorage.getItem("pk_gh")){localStorage.removeItem("pk_gh");localStorage.removeItem("pk_token");}}catch(e){}}} // ใช้ตัวกลางแล้ว → ลบ token เก่าที่เคยตั้งไว้ในเครื่องนี้
+async function wFetch(path,opt){opt=opt||{};const h={};const t=authToken();if(t&&opt.auth!==false)h.Authorization="Bearer "+t;if(opt.body)h["Content-Type"]="application/json";
+  let r;try{r=await fetch(GH.worker+path,{method:opt.body?"POST":"GET",headers:h,body:opt.body?JSON.stringify(opt.body):undefined,cache:"no-store"});}catch(e){const er=new Error("ติดต่อตัวกลางไม่ได้ (อินเทอร์เน็ต/ตัวกลาง)");er.status=0;throw er;}
+  let d=null;try{d=await r.json();}catch(e){}if(!r.ok&&r.status!==409){const er=new Error("HTTP "+r.status+": "+((d&&d.error)||("ตัวกลางตอบ "+r.status)));er.status=r.status;throw er;}d=d||{};d._status=r.status;return d;}
+const W_WRITABLE=n=>["pk_data.json","pk_notices.json","pk_access.json","pk_users.json"].includes(n)||/^pk_audit-\d{4}-\d{2}\.jsonl$/.test(n);
+function wSessionFile(){const t=authToken();if(!t||!GH.me)return null;const o={sessions:{}};o.sessions[t]={token:t,username:GH.me.username,created:Math.floor(Date.now()/1000)};return JSON.stringify(o);}
+function wLoadGo(){const f=Object.assign({},GH.files);const sf=wSessionFile();if(sf)f["pk_sessions.json"]=sf;return PBIGO.load(f);}
+async function wLoad(force,auditAll){const d=await wFetch("/data?"+(force||auditAll?"":"have="+encodeURIComponent(GH.head||""))+(auditAll?"&audit=all":""));
+  if(d.same){GH.lastSync=Date.now();return {changed:[],dirty:{}};}
+  const changed=[];for(const n in d.files){if(GH.files[n]!==d.files[n])changed.push(n);}
+  if(!auditAll){Object.keys(GH.files).forEach(n=>{if(!(n in d.files)&&!(/^pk_audit/.test(n)&&(d.lazy||[]).includes(n))){delete GH.files[n];changed.push(n);}});}
+  Object.assign(GH.files,d.files);GH.lazy={};(d.lazy||[]).forEach(n=>{if(!(n in GH.files))GH.lazy[n]=1;});
+  GH.me=d.me||GH.me;if(d.repo)GH.repo=d.repo;GH.head=d.head;GH.shas={};Object.keys(GH.files).concat(Object.keys(GH.lazy)).forEach(n=>GH.shas[n]=1);GH.lastSync=Date.now();GH.syncErr="";
+  const dirty=wLoadGo();return {changed,dirty};}
+async function wCommit(ch,msg){const files={};for(const n in ch)if(W_WRITABLE(n))files[n]=ch[n];if(!Object.keys(files).length)return true;
+  const d=await wFetch("/commit",{body:{base:GH.head,files,message:msg}});if(d._status===409)return false;
+  GH.head=d.head;Object.assign(GH.files,files);GH.lastSync=Date.now();
+  if(d.loggedOut&&d.loggedOut.length)toast("บัญชีที่ถูกรีเซ็ตรหัสผ่านถูกออกจากระบบทุกเครื่องแล้ว","ok");return true;}
+async function wLogin(username,password){await ghLoadWasm();const s=await wFetch("/salt?u="+encodeURIComponent(username),{auth:false});
+  const d=await wFetch("/login",{auth:false,body:{username,hash:PBIGO.hash(s.salt,password)}});return Object.assign({},d,{_reload:true});}
+async function ghStartWorker(){GH.mode="worker";const pill=$("#connPill");if(pill){pill.className="connpill off";pill.textContent="● กำลังเชื่อมต่อ…";}
+  await ghLoadWasm();GH.on=true;await ghQueue(()=>wLoad(true));ghStartPolling();}
+async function wLoadPublic(){return wFetch("/public",{auth:false});}
 async function ghBlob(sha){const r=await ghFetch(`${ghR()}/git/blobs/${sha}`,{headers:{Accept:"application/vnd.github.raw+json"}});if(!r.ok)throw new Error("GitHub blob "+r.status);return r.text();}
 async function ghHeadSha(){const r=await ghFetch(`${ghR()}/git/ref/heads/${GH.cfg.branch}`,{headers:GH.etag&&GH.head?{"If-None-Match":GH.etag}:{}});
   if(r.status===304)return GH.head;if(!r.ok){const e=new Error("GitHub "+r.status+(r.status===401?" — token ไม่ถูกต้อง/หมดอายุ":r.status===404?" — ไม่พบ repo ข้อมูลหรือ branch":r.status===409?" — repo ข้อมูลยังว่าง (ยังไม่มีไฟล์)":""));e.status=r.status;throw e;}
@@ -5191,23 +5223,30 @@ async function ghLoad(sha){const c=await ghJSON(`${ghR()}/git/commits/${sha}`);c
   Object.keys(GH.lazy).forEach(n=>{if(!(n in shas))delete GH.lazy[n];else if(GH.lazy[n]!==shas[n]&&!(n in GH.files))GH.lazy[n]=shas[n];});
   GH.shas=shas;GH.head=sha;GH.treeSha=c.tree.sha;GH.lastSync=Date.now();GH.syncErr="";
   const dirty=PBIGO.load(Object.assign({},GH.files));return {changed,dirty};}
-async function ghSync(force){const head=await ghHeadSha();if(!force&&head===GH.head){GH.lastSync=Date.now();return {changed:[],dirty:{}};}return ghLoad(head);}
+async function ghSync(force){if(GH.mode==="worker")return wLoad(force);const head=await ghHeadSha();if(!force&&head===GH.head){GH.lastSync=Date.now();return {changed:[],dirty:{}};}return ghLoad(head);}
 function ghChanged(dirty){const o={};for(const n in (dirty||{}))if(GH.files[n]!==dirty[n])o[n]=dirty[n];return o;}
-async function ghCommit(ch,msg){const pre=GH.cfg.dir.replace(/\/+$/,"")+"/";
+async function ghCommit(ch,msg){if(GH.mode==="worker")return wCommit(ch,msg);const pre=GH.cfg.dir.replace(/\/+$/,"")+"/";
   const tree=await ghJSON(`${ghR()}/git/trees`,{method:"POST",body:{base_tree:GH.treeSha,tree:Object.entries(ch).map(([n,t])=>({path:pre+n,mode:"100644",type:"blob",content:t}))}});
   const who=(AUTH&&(AUTH.name||AUTH.username))||"PBI101";
   const c=await ghJSON(`${ghR()}/git/commits`,{method:"POST",body:{message:msg,tree:tree.sha,parents:[GH.head],author:{name:who,email:"pbi101@users.noreply.github.com",date:new Date().toISOString()}}});
   const r=await ghFetch(`${ghR()}/git/refs/heads/${GH.cfg.branch}`,{method:"PATCH",body:{sha:c.sha,force:false}});
   if(r.status===422||r.status===409)return false;if(!r.ok)throw new Error("GitHub "+r.status);
   GH.head=c.sha;GH.treeSha=tree.sha;GH.etag="";for(const n in ch){GH.files[n]=ch[n];GH.shas[n]=await ghBlobSha(ch[n]);}GH.lastSync=Date.now();
-  if("pk_data.json" in ch)ghSchedulePublic();return true;}
+  if("pk_data.json" in ch&&GH.mode!=="worker")ghSchedulePublic();return true;}
 const GH_MSG={"/api/save":"บันทึกข้อมูล","/api/delete":"ลบข้อมูล","/api/review":"ตรวจสอบข้อมูล","/api/review/fixed":"แจ้งแก้แล้ว","/api/login":"เข้าสู่ระบบ","/api/logout":"ออกจากระบบ","/api/config":"แก้อัตรา/ตั้งค่า","/api/meters":"แก้มิเตอร์","/api/meterreq":"ตั้งค่ามิเตอร์บังคับกรอก","/api/notices/send":"ส่งโน้ต","/api/notices/read":"อ่านแจ้งเตือน","/api/users/save":"แก้ผู้ใช้","/api/users/delete":"ลบผู้ใช้","/api/assign":"มิเตอร์ที่รับผิดชอบ"};
 function ghMsg(path,body){const p=path.split("?")[0];let m=GH_MSG[p]||p.replace("/api/","");if(body&&body.date)m+=" "+body.date;const who=(AUTH&&(AUTH.name||AUTH.username))||"";return m+(who?" · "+who:"");}
 function ghResult(r){if(r.bytes)return r;let d=null;try{d=JSON.parse(r.text||"null");}catch(e){d={error:r.text};}if(r.status>=300)throw new Error("HTTP "+r.status+((d&&d.error)?": "+d.error:""));return d;}
-async function ghLoadLazy(){const ns=Object.keys(GH.lazy);if(!ns.length)return;const add={};await Promise.all(ns.map(async n=>{add[n]=await ghBlob(GH.lazy[n]);}));Object.assign(GH.files,add);ns.forEach(n=>delete GH.lazy[n]);PBIGO.put(add);}
+async function ghLoadLazy(){const ns=Object.keys(GH.lazy);if(!ns.length)return;
+  if(GH.mode==="worker"){if(!(GH.me&&GH.me.role==="dev"))return;const d=await wFetch("/data?audit=all");const add={};ns.forEach(n=>{if(d.files&&n in d.files)add[n]=d.files[n];});Object.assign(GH.files,add);GH.lazy={};PBIGO.put(add);return;}const add={};await Promise.all(ns.map(async n=>{add[n]=await ghBlob(GH.lazy[n]);}));Object.assign(GH.files,add);ns.forEach(n=>delete GH.lazy[n]);PBIGO.put(add);}
 /* the page's api() goes here in the GitHub edition */
 async function ghApi(path,body){
+  if(GH.mode==="worker-public"&&path==="/api/login")return wLogin(body.username,body.password);
   if(path==="/api/health")return {ok:true,version:PBIGO.version};
+  if(GH.mode==="worker"){const p=path.split("?")[0];
+    if(p==="/api/login")return wLogin(body.username,body.password);
+    if(p==="/api/logout"){try{localStorage.removeItem("pk_token");}catch(e){}setTimeout(()=>location.reload(),300);return {ok:true};}
+    if(p==="/api/dev/logout"){const d=await wFetch("/logout",{body:body.all?{all:true}:{username:body.username||(body.id&&GH.devSess&&GH.devSess[body.id])||""}});return {ok:true,dropped:d.dropped||0};}
+    if(p==="/api/users/logout"){const d=await wFetch("/logout",{body:{username:body.Username||body.username}});return {ok:true,dropped:d.dropped||0};}}
   return ghQueue(async()=>{const tok=authToken();
     if(path.startsWith("/api/audit"))await ghLoadLazy();
     if(!body){const r=await PBIGO.handle("GET",path,tok,"");return ghResult(r);}
@@ -5224,9 +5263,11 @@ async function ghApi(path,body){
 async function ghApiBlob(path){return ghQueue(async()=>{const r=await PBIGO.handle("GET",path,authToken(),"");if(r.status>=300)throw new Error("HTTP "+r.status);return r;});}
 /* live updates: poll the branch head (304 = free) */
 let GH_POLL=null;
-function ghStartPolling(){if(GH_POLL)return;const tick=async()=>{if(document.hidden)return;try{await ghQueue(async()=>{const res=await ghSync(false);
+function ghStartPolling(){if(GH_POLL)return;const tick=async()=>{if(document.hidden)return;try{await ghQueue(async()=>{
+    if(GH.mode==="worker"){const h=await wFetch("/head");if(h.session==="invalid"){try{localStorage.removeItem("pk_token");}catch(e){}toast("ถูกออกจากระบบ — กรุณาเข้าสู่ระบบใหม่","bad");setTimeout(()=>location.reload(),1500);return;}if(h.head===GH.head){GH.lastSync=Date.now();return;}}
+    const res=await ghSync(false);
     const kinds=new Set(res.changed.map(n=>GH_KIND[n]).filter(Boolean));if(kinds.size){kinds.forEach(k=>EV_PEND.add(k));flushLive();}});setConn(true);}catch(e){GH.syncErr=e.message;setConn(false);}};
-  GH_POLL=setInterval(tick,15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});}
+  GH_POLL=setInterval(tick,GH.mode==="worker"?20000:15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});}
 /* public summary (no names / notes) → branch "data" of the app repo, read by people without a token */
 let GH_PUB_T=null;function ghSchedulePublic(){clearTimeout(GH_PUB_T);GH_PUB_T=setTimeout(()=>ghPublishPublic().catch(e=>console.warn("public data:",e.message)),6000);}
 async function ghPublishPublic(){const d=JSON.parse((await PBIGO.handle("GET","/api/data","","")).text);const cf=d.cfg||{};
@@ -5279,7 +5320,25 @@ function ghSetupModal(msg){let ov=document.getElementById("ghSetup");if(ov)ov.re
       ghSaveCfg(nc);m.className="gh-msg ok";m.innerHTML="✓ เชื่อมต่อสำเร็จ"+(warn.length?"<br>⚠ "+warn.map(esc).join("<br>⚠ "):"")+"<br>กำลังโหลดใหม่…";setTimeout(()=>location.reload(),warn.length?2600:900);}
     catch(e){m.className="gh-msg bad";m.textContent="✕ "+e.message;g("gs_ok").disabled=false;}};}
 /* dev page — GitHub status + setup link/QR + publish a new version */
-async function ghDevRender(){const host=document.getElementById("dvStatus");if(!host||!GH.on)return;const c=GH.cfg;
+async function wDevRender(){const host=document.getElementById("dvStatus");const rp=GH.repo||{};const gl=p=>rp.owner?`https://github.com/${esc(rp.owner)}/${esc(rp.name)}${p||""}`:"#";
+  const card=host.closest(".card");if(card){const h=card.querySelector("h3"),sb=card.querySelector(".csub");if(h)h.textContent="สถานะการเชื่อมต่อ";if(sb)sb.textContent="ผ่านตัวกลาง Cloudflare · เช็กการเปลี่ยนแปลงทุก 20 วินาที";}
+  let ok="-";try{const t0=performance.now();await wFetch("/health",{auth:false});ok="ตอบใน "+Math.round(performance.now()-t0)+" ms";}catch(e){ok="✕ "+esc(e.message);}
+  const rows=[["เวอร์ชันโปรแกรม","v"+esc(window.PAGE_VER||"")],["ตัวกลาง (Worker)",`<code>${esc(GH.worker)}</code> · ${ok}`],["repo ข้อมูล (Private)",rp.owner?`<a href="${gl()}" target="_blank" rel="noopener">${esc(rp.owner)}/${esc(rp.name)}</a> · branch ${esc(rp.branch)}`:"-"],
+    ["commit ล่าสุด",GH.head?`<a href="${gl("/commit/"+GH.head)}" target="_blank" rel="noopener"><code>${GH.head.slice(0,7)}</code></a> · <a href="${gl("/commits/"+(rp.branch||"main"))}" target="_blank" rel="noopener">ประวัติทั้งหมด</a>`:"-"],["ซิงก์ล่าสุด",GH.lastSync?new Date(GH.lastSync).toLocaleString("th-TH"):"-"]];
+  host.innerHTML=`<div class="dv-kv">${rows.map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
+  const ff=document.getElementById("dvFiles");if(ff)ff.innerHTML=`<div class="dv-files"><div class="hd"><span>ไฟล์ในเบราว์เซอร์นี้</span><span>ขนาด</span><span></span></div>${Object.keys(GH.files).sort().map(n=>`<div><span><code>${esc(n)}</code></span><span>${fmtBytes(ghEnc.encode(GH.files[n]).length)}</span><span>${n==="pk_users.json"?"<small>ไม่มีรหัสผ่านของคนอื่น</small>":""}</span></div>`).join("")}${Object.keys(GH.lazy).map(n=>`<div><span><code>${esc(n)}</code></span><span>-</span><span><small>โหลดเมื่อเปิด Audit</small></span></div>`).join("")}</div>
+   <div class="dv-note">ปุ่ม backup ด้านบนไม่มีรหัสผ่านของผู้ใช้ (ตัวกลางไม่ส่งให้เบราว์เซอร์) · สำรองครบทุกไฟล์: <a href="${gl("/archive/refs/heads/"+(rp.branch||"main")+".zip")}" target="_blank" rel="noopener">ดาวน์โหลด zip จาก GitHub</a> (ต้องล็อกอิน GitHub)</div>`;}
+async function wDevSessions(){const box=document.getElementById("dvSess");if(!box)return;const card=box.closest(".card");if(card){const h=card.querySelector("h3"),sb=card.querySelector(".csub");if(h)h.textContent="ผู้ใช้ & บังคับออกจากระบบ";if(sb)sb.textContent="บังคับออก = ทุกเครื่องของคนนั้นต้องล็อกอินใหม่ภายใน ~20 วินาที · ดูประวัติการล็อกอินได้ที่ Audit log";}
+  let L=[];try{L=(await api("/api/users")).users||[];}catch(e){}
+  box.innerHTML=L.length?`<div class="dv-sess">${L.map(u=>`<div class="dv-srow ${u.username===(AUTH&&AUTH.username)?"me":""}"><i class="dv-dot"></i><div class="dv-who"><b>${esc(u.name||u.username)}</b> <span>@${esc(u.username)}</span> <span class="us-role">${esc(ROLE_TH[u.role]||u.role)}</span>${u.username===(AUTH&&AUTH.username)?' <span class="dv-me">คุณ</span>':""}</div><div class="dv-dev"></div><div class="dv-when"></div><div class="dv-acts">${u.username===(AUTH&&AUTH.username)?"":`<button class="btn" data-wlo="${esc(u.username)}">บังคับออก</button>`}</div></div>`).join("")}</div>`:'<div class="us-empty">ไม่มีผู้ใช้</div>';
+  box.querySelectorAll("[data-wlo]").forEach(b=>b.onclick=()=>confirmDo(`บังคับ @${b.dataset.wlo} ออกจากระบบทุกเครื่อง?`,()=>devLogout({username:b.dataset.wlo})));}
+function wDevGithubCard(){const box=document.querySelector("#devView .dv-gh");if(!box)return;const card=box.closest(".card");if(card.dataset.gh)return;card.dataset.gh="1";const rp=GH.repo||{};
+  card.innerHTML=`<h3>GitHub + ตัวกลาง</h3><div class="csub">ข้อมูลอยู่ใน repo Private · ทุกการบันทึก = 1 commit · token อยู่ในตัวกลาง Cloudflare เท่านั้น (ไม่มีในเครื่องใคร)</div>
+  <div class="gh-grid"><div class="gh-sec"><b>ส่งลิงก์ให้ผู้ใช้</b><small>ส่งลิงก์นี้ทางไลน์ได้เลย (ไม่มีความลับในลิงก์) → เปิดแล้วล็อกอินด้วยชื่อ/รหัสของแต่ละคน</small><code style="word-break:break-all">${esc(location.origin+location.pathname)}</code><div class="gh-acts"><button class="btn" id="w_copy">คัดลอกลิงก์</button></div></div>
+  <div class="gh-sec"><b>เผยแพร่เวอร์ชันใหม่</b><small>อัปโหลด <code>index.html</code>, <code>pbi.wasm</code>, <code>version.json</code> ตัวใหม่ลง repo หน้าเว็บผ่านหน้าเว็บ GitHub (Add file → Upload files) → ทุกเครื่องถูกบังคับโหลดใหม่เมื่อ GitHub Pages อัปเดต (~1–2 นาที)</small></div>
+  <div class="gh-sec"><b>เปลี่ยน token (หมดอายุ/หลุด)</b><small>สร้าง token ใหม่ใน GitHub → Cloudflare → Worker → Settings → Variables and Secrets → แก้ GITHUB_TOKEN → Deploy · ทุกคนต้องล็อกอินใหม่ 1 ครั้ง</small></div></div>`;
+  document.getElementById("w_copy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(location.origin+location.pathname).then(()=>toast("คัดลอกลิงก์แล้ว","ok"));};}
+async function ghDevRender(){if(GH.mode==="worker")return wDevRender();const host=document.getElementById("dvStatus");if(!host||!GH.on)return;const c=GH.cfg;
   const card=host.closest(".card");if(card){const h=card.querySelector("h3"),sb=card.querySelector(".csub");if(h)h.textContent="สถานะ GitHub";if(sb)sb.textContent="ข้อมูลอยู่ใน repo Private · เครื่องนี้เช็กการเปลี่ยนแปลงทุก 15 วินาที";}
   let rl="";try{const j=await ghJSON("/rate_limit");const x=j.resources&&j.resources.core||j.rate;if(x)rl=`${x.remaining.toLocaleString()} / ${x.limit.toLocaleString()} (รีเซ็ต ${new Date(x.reset*1000).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})})`;}catch(e){rl="-";}
   const link=(r,p)=>`<a href="https://github.com/${esc(c.owner)}/${esc(r)}${p||""}" target="_blank" rel="noopener">${esc(c.owner)}/${esc(r)}</a>`;
@@ -5439,8 +5498,8 @@ function fmtBytes(n){n=+n||0;return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+
 function fmtDur(s){s=+s||0;const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+" วัน ":"")+(d||h?h+" ชม. ":"")+m+" นาที";}
 function fmtAgo(unix,now){const s=Math.max(0,(now||Date.now()/1000)-unix);if(s<60)return "เมื่อสักครู่";if(s<3600)return Math.floor(s/60)+" นาทีที่แล้ว";if(s<86400)return Math.floor(s/3600)+" ชม.ที่แล้ว";return Math.floor(s/86400)+" วันที่แล้ว";}
 const ROLE_TH={admin:"ผู้กรอกข้อมูล",manager:"ผู้จัดการ",dev:"dev"};
-function showDev(){setView("dev");loadDev();window.scrollTo(0,0);if(window._DV_T)clearInterval(window._DV_T);window._DV_T=setInterval(()=>{if(window.CURVIEW==="dev"&&!document.hidden){loadDevStatus();loadDevSessions();}},15000);}
-function loadDev(){loadDevStatus();loadDevSessions();if(typeof GH!=="undefined"&&GH.on){ghDevGithubCard();}else loadGH();}
+function showDev(){setView("dev");loadDev();window.scrollTo(0,0);if(window._DV_T)clearInterval(window._DV_T);window._DV_T=setInterval(()=>{if(window.CURVIEW==="dev"&&!document.hidden){loadDevStatus();if(typeof GH!=="undefined"&&GH.mode==="worker")return;loadDevSessions();}},15000);}
+function loadDev(){loadDevStatus();if(typeof GH!=="undefined"&&GH.mode==="worker"){wDevSessions();wDevGithubCard();return;}loadDevSessions();if(typeof GH!=="undefined"&&GH.on){ghDevGithubCard();}else loadGH();}
 async function loadDevStatus(){try{const d=await api("/api/dev/status");const c=d.counts||{};
   $("#dvSum").innerHTML=[["v"+d.version,"เวอร์ชันที่รันอยู่","sm"],[fmtDur(d.uptime),"เปิดมาแล้ว","sm"],[c.online,"คนออนไลน์ (5 นาที)",""],[c.sessions,"เครื่องที่ล็อกอิน",""],[c.readings,"วันที่มีข้อมูล",""],[c.pending||0,"เลขเช้ารอเลขเย็น",""]].map(([v,l,k])=>`<div class="us-chip"><b class="${k}">${esc(String(v??"-"))}</b><span>${l}</span></div>`).join("");
   const urls=(d.lan||[]).map(ip=>`http://${ip}:${d.port}`);
